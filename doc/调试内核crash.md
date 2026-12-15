@@ -104,7 +104,7 @@ NON_PRI_CACHE	77566           	yes		Cache pages without private flag
 PRI_CACHE	44617           	yes		Cache pages with private flag
 USER		50293           	yes		User process pages
 FREE		32981           	yes		Free pages
-KERN_DATA	176823          	no		Dumpable kernel data 
+KERN_DATA	176823          	no		Dumpable kernel data
 ```
 
 #### 配置内核启动参数crashkernel
@@ -144,7 +144,7 @@ KDUMP_SAVEDIR=”file:///var/crash”
 查看内核的启动命令：
 
 ```
-[root@VM-0-8-centos ~]# cat /proc/cmdline 
+[root@VM-0-8-centos ~]# cat /proc/cmdline
 BOOT_IMAGE=(hd0,msdos1)/boot/vmlinuz-5.14.0-86.el9.x86_64+debug root=UUID=ceba5bd8-a35a-4599-9dee-6f3120630969 ro console=ttyS0,115200 console=tty0 panic=5 net.ifnames=0 biosdevname=0 intel_idle.max_cstate=1 intel_pstate=disable crashkernel=1G-2G:256M,2G-4G:320M,4G-32G:512M,32G-64G:1024M,64G-128G:2048M,128G-:4096M
 ```
 
@@ -330,7 +330,7 @@ PID: 3370   TASK: ffff8d03f6c717c0  CPU: 3   COMMAND: "zsh"
 
 显示内核log_buf中的内容，也就是崩溃时的log。
 
-#### ps 
+#### ps
 
 显示内核崩溃时，当时系统中所有进程的状态，可以看到进程的内存资源使用情况，VSZ、RSS
 
@@ -393,9 +393,44 @@ ps -S 打印内核崩溃时不同进程状态的数量信息
 ps -A 打印内核崩溃时各个 CPU 上正在运行的进程状态
 ```
 
+1. 找出崩溃时正在 CPU 上实际运行（或就绪）的任务，在 hard lockup 或 soft lockup 场景中，真正卡死的那个任务通常会出现在 RU 列表中，因为它正独占 CPU 运行（或其他 CPU 认为它在运行）。
+
+   ```
+   crash> ps | grep RU
+   ```
+
+2. 常用于排查：“有没有任务卡在不可中断睡眠"，UN 表示任务状态为 Uninterruptible sleep（不可中断睡眠，D 状态）。
+
+   ```
+   crash> ps | grep UN
+   ```
+
+3. 列出进程，以及它的所有线程（task）信息
+
+   crash> ps -a 11361
+   PID: 11361  TASK: ffff880137e65b00  CPU: 3   COMMAND: "vsapiapp"
+   ARG: vsapiapp -D
+   ENV: LD_LIBRARY_PATH=/opt/TrendMicro/SProtectLinux/SPLX.lib/agent
+        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
+        _=SPLX.vsapiapp/splxmain
+        PWD=/opt/TrendMicro/SProtectLinux
+        LANG=ja_JP.UTF-8
+        SHLVL=2
+
+
+
 #### dis - 反汇编
 
 反汇编，参数可以使用地址、符号（函数名、变量名），对齐反汇编得到改地址对应的源码。
+
+| **-r** | reverse（反向） | 从函数起始地址反汇编到指定地址（含该地址）crash-utility.github.io |
+| ------ | --------------- | ------------------------------------------------------------ |
+| **-f** | forward（正向） | 从指定地址反汇编到函数结束 crash-utility.github.io           |
+| **-l** | line number     | 在反汇编输出中显示对应的源代码行号 crash-utility.github.io   |
+| **-u** | user address    | 指定地址为用户空间虚拟地址（当前任务上下文）；使用此选项时 `-r` 和 `-l` 会被忽略 crash-utility.github.io |
+| **-x** | hexadecimal     | 覆盖默认输出格式，强制使用十六进制显示 crash-utility.github.io |
+| **-d** | decimal         | 覆盖默认输出格式，强制使用十进制显示 crash-utility.github.io |
+| **-s** | source code     | 显示源代码文件名、行号及源码列表（需主机上有源码）crash-utility.github.io |
 
 dis -s显示源代码
 
@@ -439,6 +474,69 @@ crash> dis -l skb_release_data
 
 **一般使用<u>dis -rl</u>从函数开始到指定的地址**。
 
+`dis -r <addr>`：从某地址开始反汇编，并解析符号名，`| head`：只看前 10 行，`| tail`：只看后 10 行
+
+```
+crash> dis -r ffffffff811d9cf1|tail
+0xffffffff811d9cd3 :    mov    %eax,-0x3c(%rbp)
+0xffffffff811d9cd6 :    callq  0xffffffff811c8020
+0xffffffff811d9cdb :    mov    -0x3c(%rbp),%eax
+0xffffffff811d9cde :    jmp    0xffffffff811d9caa
+0xffffffff811d9ce0 :    mov    %r14,%rcx
+0xffffffff811d9ce3 :    mov    %r13d,%edx
+0xffffffff811d9ce6 :    mov    %r12d,%esi
+0xffffffff811d9ce9 :    mov    %rbx,%rdi
+0xffffffff811d9cec :    callq  0xffffffff811d9790
+0xffffffff811d9cf1 :    jmp    0xffffffff811d9ca5
+crash> dis -r ffffffff811d9a75|head
+0xffffffff811d9790 :    nopl   0x0(%rax,%rax,1) [FTRACE NOP]
+0xffffffff811d9795 :    push   %rbp
+0xffffffff811d9796 :    mov    %rsp,%rbp
+0xffffffff811d9799 :    push   %r14
+0xffffffff811d979b :    push   %r13
+0xffffffff811d979d :    mov    %rcx,%r13
+0xffffffff811d97a0 :    push   %r12
+0xffffffff811d97a2 :    push   %rbx
+0xffffffff811d97a3 :    mov    %rdi,%rbx
+0xffffffff811d97a6 :    mov    %esi,%edi
+
+```
+
+dis -rl <address> num，从address开始向上20个汇编指令
+
+```
+crash> dis -rl ffffffffb62e684d 20
+/usr/src/debug/kernel-4.18.0-305.130.1.el8_4/linux-4.18.0-305.130.1.el8_4.x86_64/mm/slub.c: 2894
+0xffffffffb62e6804 <kmem_cache_alloc+20>:       push   %rbx
+0xffffffffb62e6805 <kmem_cache_alloc+21>:       sub    $0x10,%rsp
+/usr/src/debug/kernel-4.18.0-305.130.1.el8_4/linux-4.18.0-305.130.1.el8_4.x86_64/mm/slab.h: 509
+0xffffffffb62e6809 <kmem_cache_alloc+25>:       mov    0x153b781(%rip),%ebx        # 0xffffffffb7821f90 <gfp_allowed_mask>
+/usr/src/debug/kernel-4.18.0-305.130.1.el8_4/linux-4.18.0-305.130.1.el8_4.x86_64/mm/slub.c: 2894
+0xffffffffb62e680f <kmem_cache_alloc+31>:       mov    %gs:0x28,%rax
+0xffffffffb62e6818 <kmem_cache_alloc+40>:       mov    %rax,0x8(%rsp)
+0xffffffffb62e681d <kmem_cache_alloc+45>:       xor    %eax,%eax
+/usr/src/debug/kernel-4.18.0-305.130.1.el8_4/linux-4.18.0-305.130.1.el8_4.x86_64/mm/slub.c: 2895
+0xffffffffb62e681f <kmem_cache_alloc+47>:       mov    0x40(%rsp),%r13
+/usr/src/debug/kernel-4.18.0-305.130.1.el8_4/linux-4.18.0-305.130.1.el8_4.x86_64/mm/slab.h: 509
+0xffffffffb62e6824 <kmem_cache_alloc+52>:       and    %esi,%ebx
+/usr/src/debug/kernel-4.18.0-305.130.1.el8_4/linux-4.18.0-305.130.1.el8_4.x86_64/./include/linux/gfp.h: 308
+0xffffffffb62e6826 <kmem_cache_alloc+54>:       test   $0x200000,%ebx
+0xffffffffb62e682c <kmem_cache_alloc+60>:       jne    0xffffffffb62e6a04 <kmem_cache_alloc+532>
+/usr/src/debug/kernel-4.18.0-305.130.1.el8_4/linux-4.18.0-305.130.1.el8_4.x86_64/mm/slab.h: 516
+0xffffffffb62e6832 <kmem_cache_alloc+66>:       mov    %ebx,%esi
+0xffffffffb62e6834 <kmem_cache_alloc+68>:       mov    %rbp,%rdi
+0xffffffffb62e6837 <kmem_cache_alloc+71>:       call   0xffffffffb628cf20 <should_failslab>
+0xffffffffb62e683c <kmem_cache_alloc+76>:       test   %eax,%eax
+0xffffffffb62e683e <kmem_cache_alloc+78>:       jne    0xffffffffb62e6885 <kmem_cache_alloc+149>
+/usr/src/debug/kernel-4.18.0-305.130.1.el8_4/linux-4.18.0-305.130.1.el8_4.x86_64/./arch/x86/include/asm/jump_label.h: 53
+0xffffffffb62e6840 <kmem_cache_alloc+80>:       nopl   0x0(%rax,%rax,1)
+/usr/src/debug/kernel-4.18.0-305.130.1.el8_4/linux-4.18.0-305.130.1.el8_4.x86_64/mm/slab.h: 304
+0xffffffffb62e6845 <kmem_cache_alloc+85>:       test   $0x100000,%ebx
+0xffffffffb62e684b <kmem_cache_alloc+91>:       jne    0xffffffffb62e6853 <kmem_cache_alloc+99>
+0xffffffffb62e684d <kmem_cache_alloc+93>:       testb  $0x4,0xb(%rbp)
+
+```
+
 #### rd - 读取相应的内存
 
 ```
@@ -464,8 +562,8 @@ mod -S加载所有安装模块的符号调试信息
 ```
 crash> mod -S
      MODULE       NAME                                     BASE           SIZE  OBJECT FILE
-ffffffffc0090b00  fuse                               ffffffffc0070000   155648  /usr/lib/debug/usr/lib/modules/4.18.0-348.7.1.el8_5.x86_64/kernel/fs/fuse/fuse.ko.debug 
-ffffffffc00c4240  serio_raw                          ffffffffc00c2000    16384  /usr/lib/debug/usr/lib/modules/4.18.0-348.7.1.el8_5.x86_64/kernel/drivers/input/serio/serio_raw.ko.debug 
+ffffffffc0090b00  fuse                               ffffffffc0070000   155648  /usr/lib/debug/usr/lib/modules/4.18.0-348.7.1.el8_5.x86_64/kernel/fs/fuse/fuse.ko.debug
+ffffffffc00c4240  serio_raw                          ffffffffc00c2000    16384  /usr/lib/debug/usr/lib/modules/4.18.0-348.7.1.el8_5.x86_64/kernel/drivers/input/serio/serio_raw.ko.debug
 ffffffffc00c9040  libcrc32c                          ffffffffc00c7000    16384  /usr/lib/debug/usr/lib/modules/4.18.0-348.7.1.el8_5.x86_64/kernel/lib/libcrc32c.ko.debug
 ```
 
@@ -474,7 +572,7 @@ mod -s 加载指定的模块和调试符号，在我一篇用bpftrace调试nftab
 ```
 crash> mod -s nft_chain_nat
      MODULE       NAME                                     BASE           SIZE  OBJECT FILE
-ffffffffc087f000  nft_chain_nat                      ffffffffc087d000    16384  /usr/lib/debug/usr/lib/modules/4.18.0-348.7.1.el8_5.x86_64/kernel/net/netfilter/nft_chain_nat.ko.debug 
+ffffffffc087f000  nft_chain_nat                      ffffffffc087d000    16384  /usr/lib/debug/usr/lib/modules/4.18.0-348.7.1.el8_5.x86_64/kernel/net/netfilter/nft_chain_nat.ko.debug
 ```
 
 然后用dis去看函数地址和代码
@@ -486,7 +584,7 @@ LINE: 152
 
   147           expr->ops->eval(expr, regs, pkt);
   148   }
-  149   
+  149
   150   unsigned int
   151   nft_do_chain(struct nft_pktinfo *pkt, void *priv)
 * 152   {
@@ -525,19 +623,32 @@ ROOT: /    CWD: /home/calmwu
  13 ffff8d03f249bc00 ffff8d0439bb7e40 ffff8d0439a947b0 CHR  /dev/pts/1
 ```
 
+根据dentry地址查看信息
+
+```
+crash> struct file.f_path ffff88007bd48c00
+  f_path = {
+    mnt = 0xffff880135c34820,
+    dentry = 0xffff8800b39f79c0
+  }
+crash> files -d 0xffff8800b39f79c0
+     DENTRY           INODE           SUPERBLK     TYPE PATH
+ffff8800b39f79c0 ffff880135dabd70 ffff8801394a8000 CHR  /dev/splxdev
+```
+
 #### vm - 查看进程的虚拟地址空间
 
 ```
 crash> vm 3370
 PID: 3370   TASK: ffff8d03f6c717c0  CPU: 3   COMMAND: "zsh"
        MM               PGD          RSS    TOTAL_VM
-ffff8d03c8de1200  ffff8d046aaf8000  6704k    65432k 
+ffff8d03c8de1200  ffff8d046aaf8000  6704k    65432k
       VMA           START       END     FLAGS FILE
 ffff8d0405324658 563d354e2000 563d355ab000 8000875 /usr/bin/zsh
 ffff8d0405325de8 563d357aa000 563d357ac000 8100871 /usr/bin/zsh
 ffff8d045dcbc488 563d357ac000 563d357b2000 8100873 /usr/bin/zsh
-ffff8d0405324ae0 563d357b2000 563d357c6000 8100073 
-ffff8d045dcbd308 563d372b4000 563d3743f000 8100073 
+ffff8d0405324ae0 563d357b2000 563d357c6000 8100073
+ffff8d045dcbd308 563d372b4000 563d3743f000 8100073
 ffff8d045695d6a8 7fc8a22ff000 7fc8a2310000 8000075 /usr/lib64/zsh/5.5.1/zsh/computil.so
 ffff8d045695cae0 7fc8a2310000 7fc8a250f000 8000070 /usr/lib64/zsh/5.5.1/zsh/computil.so
 ffff8d045695ce80 7fc8a250f000 7fc8a2510000 8100071 /usr/lib64/zsh/5.5.1/zsh/computil.so
@@ -556,38 +667,38 @@ crash> task 3370
 PID: 3370   TASK: ffff8d03f6c717c0  CPU: 3   COMMAND: "zsh"
 struct task_struct {
   thread_info = {
-    flags = 2147483776, 
+    flags = 2147483776,
     status = 0
-  }, 
-  state = 0, 
-  stack = 0xffff9a6fc487c000, 
+  },
+  state = 0,
+  stack = 0xffff9a6fc487c000,
   {
     usage = {
       refs = {
         counter = 1
       }
-    }, 
+    },
     rh_kabi_hidden_630 = {
       usage = {
         counter = 1
       }
-    }, 
+    },
     {<No data fields>}
-  }, 
-  flags = 4210944, 
-  ptrace = 0, 
+  },
+  flags = 4210944,
+  ptrace = 0,
   wake_entry = {
 ```
 
-查看进程调度情况
+查看进程调度情况，-R允许你提取结构中的特定成员。如果不加参数`crash` 会默认切换到**崩溃发生时正在运行的那个任务**（即触发 Panic 的任务）。
 
 ```
 crash> task -R sched_info 24156
 PID: 24156 TASK: ffff88000f04e400 CPU: 2 COMMAND: "ps"
  sched_info = {
- pcount = 225134, 
- run_delay = 49050541888909, 
- last_arrival = 149186548046662, 
+ pcount = 225134,
+ run_delay = 49050541888909,
+ last_arrival = 149186548046662,
  last_queued = 149186552018854
  },
 ```
@@ -630,6 +741,7 @@ kmem -n 打印内存模型下的物理内存信息
 kmem -z 打印所有 Zone 的统计信息
 kmem -h 打印大页内存信息
 kmem -o 获取per-cpu变量在每个CPU上的基地址
+kmem -S ff1db76664a0cf80，查看指定 slab 缓存（kmem_cache 结构）的详细信息
 ```
 
 %gs寄存器中保存的是每个cpu的per-cpu基地址
@@ -645,6 +757,48 @@ kmem address，如果不加任何flag，address可以是内核的虚拟地址或
 ```
 crash> kmem -o
 ```
+
+##### kmem -S <address>
+
+`ff1db76664a0cf80` 这个地址属于某个 slab，crash 先找到它所属的 kmem_cache，然后打印这个 cache 以及它所在 slab 的信息。
+
+| CACHE     | struct kmem_cache 的地址                                     |
+| --------- | ------------------------------------------------------------ |
+| OBJSIZE   | 每个对象大小 = 128 bytes                                     |
+| ALLOCATED | 当前已分配对象数 = 21126                                     |
+| TOTAL     | 系统中该 cache 总对象数 = 72960                              |
+| SLABS     | slab 数量 = 1140，当前系统中 kmalloc-128 这个 cache 一共有 1140 个 slab 页（8KB slab 单元）。 |
+| SSIZE     | 每个 slab 大小 = 8KB                                         |
+| NAME      | slab 名称 = kmalloc-128，这是 SLUB 为 128 字节对象创建的通用缓存池。kmalloc(100, GFP_KERNEL);都会从这个 cache 分配。 |
+| SLAB      | struct page 的地址                                           |
+| MEMORY    | slab 页起始虚拟地址                                          |
+| NODE      | NUMA node                                                    |
+| TOTAL     | 这个 slab 中总对象数，8192 / 128 = 64                        |
+| ALLOCATED | 已分配对象                                                   |
+| FREE      | 空闲对象数                                                   |
+
+```
+crash> kmem -S ff1db76664a0cf80
+CACHE             OBJSIZE  ALLOCATED     TOTAL  SLABS  SSIZE  NAME
+ff1db666c0004c40      128      21126     72960   1140     8k  kmalloc-128
+  SLAB              MEMORY            NODE  TOTAL  ALLOCATED  FREE
+  ff6cba4682928300  ff1db76664a0c000     1     64         64     0
+  FREE / [ALLOCATED]
+  [ff1db76664a0c000]
+  [ff1db76664a0c080]
+  [ff1db76664a0c100]
+  [ff1db76664a0c180]
+  [ff1db76664a0c200]
+  [ff1db76664a0c280]
+  [ff1db76664a0c300]
+  [ff1db76664a0c380]
+  [ff1db76664a0c400]
+  [ff1db76664a0c480]
+  [ff1db76664a0c500]
+  [ff1db76664a0c580]
+```
+
+
 
 #### struct - 解析结构体
 
@@ -740,6 +894,13 @@ union_union symbol:cpuspec 打印指定 PERCPU 在指定 CPU 上联合体内容
 
 如果要查看timer_list结构体定义，可以使用该命令，**whatis -o timer_list**，或者查看变量的类型。
 
+查看函数原型
+
+```
+crash> whatis do_vfs_ioctl
+int do_vfs_ioctl(struct file *, unsigned int, unsigned int, unsigned long);
+```
+
 #### irq - 查看中断信息
 
 ```
@@ -753,7 +914,7 @@ irq -c 20 -s -b
 - sys：display essential system information。
 - sys -i
 
-#### sym - translate a symbol to its virtual address, or vice-versa 
+#### sym - translate a symbol to its virtual address, or vice-versa
 
 知道一个虚拟地址，来查看其对应的h函数、变量可以使用该命令，用来查看局部变量挺有用，例如查看局部变量的地址，会返回local variables名字
 
@@ -788,6 +949,11 @@ crash> px 0xffffffff95d8ff8f + 0x6a28c12a
 
 crash> px ((struct scsi_cmnd *)0xffff92207591ea00)->device
 $70 = (struct scsi_device *) 0xffff921a2b81c800
+```
+
+```
+crash> px (0xffff880137847f30-5*8)
+$3 = 0xffff880137847f08
 ```
 
 #### list - 查看链表
@@ -906,7 +1072,7 @@ ffff9aa26e1ec778
 给定list_head所嵌入的结构的地址，但链表头list_head所在结构与链表节点的结构不一致，链表头结构为A，链表上的节点结构为B
 
 ```
-list B.list -s B.data -O A.list -h A_addr  
+list B.list -s B.data -O A.list -h A_addr
 ```
 
 其中A_addr是链表头所在结构A的地址。这里使用-h用来指明A_addr 是结构A的首地址，-O A.list 用来指明A结构中list的成员的偏移。-o B.list表示，链表上的节点结构是B，list在B结构中的偏移是B.list。
@@ -1114,7 +1280,7 @@ dis: ffffffffc0888018: not a kernel text address
 使用objdump命令
 
 ```
-calmwu@localhost  ~/Program/x-monitor/tools/km/hellocrash   main ±  objdump -d -S ./hello-crash.ko 
+calmwu@localhost  ~/Program/x-monitor/tools/km/hellocrash   main ±  objdump -d -S ./hello-crash.ko
 
 ./hello-crash.ko:     file format elf64-x86-64
 
@@ -1138,7 +1304,7 @@ static int __init hello_init(void) {
     return 0;
 }
   1b:	31 c0                	xor    %eax,%eax
-  1d:	c3                   	retq   
+  1d:	c3                   	retq
 
 Disassembly of section .exit.text:
 
@@ -1169,7 +1335,7 @@ _MODULE_INIT_START_hello_crash+24的24对应0x18，可以看到就是
    PID: 0        TASK: ffff9aa241ead000  CPU: 1    COMMAND: "swapper/1"
    PID: 0        TASK: ffff9aa241ea8000  CPU: 2    COMMAND: "swapper/2"
    PID: 0        TASK: ffff9aa241eaa800  CPU: 3    COMMAND: "swapper/3"
-   
+
    ```
 
 2. 查看所有task的堆栈
@@ -1186,20 +1352,20 @@ _MODULE_INIT_START_hello_crash+24的24对应0x18，可以看到就是
    PID: 0        TASK: ffffffffa3018840  CPU: 0    COMMAND: "swapper/0"
    ......
    #10 [ffffffffa3003ea0] do_idle+0x268 at ffffffffa192b8a8
-       ffffffffa3003ea8: 0000000000000000 0100000000000000 
-       ffffffffa3003eb8: 4d5b01d417a4c600 00000000000000c3 
-       ffffffffa3003ec8: ffffffffffffffff ffffffffa3a88300 
-       ffffffffa3003ed8: ffff9aa57ffc6b00 0000000000000000 
+       ffffffffa3003ea8: 0000000000000000 0100000000000000
+       ffffffffa3003eb8: 4d5b01d417a4c600 00000000000000c3
+       ffffffffa3003ec8: ffffffffffffffff ffffffffa3a88300
+       ffffffffa3003ed8: ffff9aa57ffc6b00 0000000000000000
        ffffffffa3003ee8: 0000000000000000 ffffffffa192baef
-    
+
    crash> bt -FFsx ffffffffa3018840
    PID: 0        TASK: ffffffffa3018840  CPU: 0    COMMAND: "swapper/0"
    ......
    #10 [ffffffffa3003ea0] do_idle+0x268 at ffffffffa192b8a8
-       ffffffffa3003ea8: 0000000000000000 0100000000000000 
-       ffffffffa3003eb8: 4d5b01d417a4c600 00000000000000c3 
-       ffffffffa3003ec8: ffffffffffffffff command_line     
-       ffffffffa3003ed8: ffff9aa57ffc6b00 0000000000000000 
+       ffffffffa3003ea8: 0000000000000000 0100000000000000
+       ffffffffa3003eb8: 4d5b01d417a4c600 00000000000000c3
+       ffffffffa3003ec8: ffffffffffffffff command_line
+       ffffffffa3003ed8: ffff9aa57ffc6b00 0000000000000000
        ffffffffa3003ee8: 0000000000000000 cpu_startup_entry+111
    ```
 
@@ -1271,8 +1437,8 @@ _MODULE_INIT_START_hello_crash+24的24对应0x18，可以看到就是
    ```
    crash> search -t ffffffffa192b8a8
    PID: 0        TASK: ffffffffa3018840  CPU: 0    COMMAND: "swapper/0"
-   ffffffffa3003ea0: ffffffffa192b8a8 
-   
+   ffffffffa3003ea0: ffffffffa192b8a8
+
    PID: 0        TASK: ffff9aa241ead000  CPU: 1    COMMAND: "swapper/1"
    ```
 
@@ -1307,7 +1473,7 @@ _MODULE_INIT_START_hello_crash+24的24对应0x18，可以看到就是
 |  btop   |                         地址页表转换                         |
 |   dev   |                         设备数据查询                         |
 |   dis   |           返汇编<br />dis -rl address <line count>           |
-|  eval   |                            计算器                            |
+|  eval   |  计算器<br />eval -b 0x00000086, 显示bit位，输出1000 0110b   |
 |  exit   |                             退出                             |
 | extend  |                           命令扩展                           |
 |  files  |                        打开的文件查看                        |
@@ -1335,7 +1501,7 @@ _MODULE_INIT_START_hello_crash+24的24对应0x18，可以看到就是
 | search  | 搜索内存，[crash命令 —— search - 摩斯电码 - 博客园 (cnblogs.com)](https://www.cnblogs.com/pengdonglin137/p/16320758.html)<br />search -s <起始地址> 配合-k -u -p等使用。<br />search -k：搜索内核虚拟地址空间，也是默认的搜索选项。<br />search -K：搜索内核虚拟地址空间，但是会排除vmalloc区、内核模块区以及mem_map区<br />search -u：在当前进程的用户虚拟地址空间搜索<br />search -p：在屋里内存地址中搜索<br />search -t：在每个进程的内核栈里面搜索，**比如用来搜索锁被那些进程持有，那么可以在进程的内核战力搜索锁的地址**，search -t  0xffxxxxxx。<br />search -T：在当前运行的进程的内核栈里面搜索<br />search -c <字符串>：搜索字符串，如果字符串中间有空格，需要用“”将整个字符串括起来，例如：search -c "can't allocate memory" "Failure to"<br />search 内核符号 |
 |   set   | 设置线程环境和Crash内部变量<br />set -C cpu<br />set <task address> |
 |   sig   |                         查询线程消息                         |
-| struct  | 查询结构体<br />struct spinlock <address> -ox<br />struct mount <address>\|grep -i dev<br />struct mutex.owner ffff966be4bf0000 -x 查看mutex的所有者 |
+| struct  | 查询结构体<br />struct spinlock <address> -ox，查看偏移，这样可以求出成员变量的地址<br />struct mount <address>\|grep -i dev<br />struct mutex.owner ffff966be4bf0000 -x 查看mutex的所有者 |
 |  swap   |                         查看swap信息                         |
 |   sym   |                      符号和虚拟地址转换                      |
 |   sys   |                         查看系统信息                         |
