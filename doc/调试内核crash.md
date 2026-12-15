@@ -780,11 +780,14 @@ struct rcu_state {
 }
 ```
 
-#### p - 计算数值表达式
+#### px - 计算偏移、结构体访问、强制类型转换、位运算
 
 ```
 move %gs:0x6a28c12a(%rip), %eax
 crash> px 0xffffffff95d8ff8f + 0x6a28c12a
+
+crash> px ((struct scsi_cmnd *)0xffff92207591ea00)->device
+$70 = (struct scsi_device *) 0xffff921a2b81c800
 ```
 
 #### list - 查看链表
@@ -919,6 +922,23 @@ crash> list futex_pi_state.list -s futex_pi_state.recount -O task_struct.pi_stat
 ```
 
 -h后面是task_struct对象地址，pi_state_list.prev==pi_state_list.next所以list命令输出是(empty)
+
+####  scsishow，是 crash 自带的一个插件，快速查看整个 SCSI 子系统的状态，帮助定位 I/O hang、SCSI timeout、队列堵塞等问题。但是对nvme无效。
+
+| scsishow --hosts         | 列出所有 SCSI Host（HBA）信息                                |
+| ------------------------ | ------------------------------------------------------------ |
+| scsishow --devices       | 列出所有 SCSI 设备                                           |
+| scsishow --check(最常用) | host 是否 busy，device 是否 blocked，队列是否满，是否有超时命令，是否有 pending I/O，是否有错误处理（EH）挂起 |
+| scsishow --queues        | 查看 block 层 request_queue：pending requests，max queue size，是否堵塞，是否有 timeout pending，用于判断 block 层是否卡住。 |
+| scsishow --time          | 用来显示每个 SCSI 命令（scsi_cmnd）的时间相关信息，包括：命令分配时间、request 分配时间、deadline（超时时间），从而判断哪些 I/O 已经卡住、卡了多久。<br />crash> scsishow --time<br/>scsi_cmnd ffff92207591ea00 on scsi_device 0xffff921a2b81c800 (0:0:0:0) is unknown, deadline: -16187 cmnd-alloc: -46187 rq-alloc: -46187<br/>scsi_cmnd ffff92207591da40 on scsi_device 0xffff921a2b81c800 (0:0:0:0) is unknown, deadline: N/A cmnd-alloc: -44502 rq-alloc: -44502<br/>scsi_cmnd ffff9220c4be3b80 on scsi_device 0xffff921a2b984000 (15:0:0:0) is active, deadline: 17560 cmnd-alloc: -12440 rq-alloc: -12440<br/>scsi_cmnd ffff9220c4be1340 on scsi_device 0xffff921a2b984000 (15:0:0:0) is active, deadline: 17560 cmnd-alloc: -12440 rq-alloc: -12440<br/>scsi_cmnd ffff9220d5d71500 on scsi_device 0xffff921a2b984000 (15:0:0:0) is active, deadline: 19296 cmnd-alloc: -10704 rq-alloc: -10704<br/>scsi_cmnd ffff9220d380bd40 on scsi_device 0xffff921a2b984000 (15:0:0:0) is active, deadline: 20536 cmnd-alloc: -9464 rq-alloc: -9464 |
+
+#### set命令
+
+切换到 PID=2472 的进程，然后打印该进程的内核调用栈
+
+```
+set 12632; bt
+```
 
 ## Examples
 
